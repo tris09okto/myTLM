@@ -1,109 +1,128 @@
 import AdminDashboardClient from '../AdminDashboardClient';
-
-// Sesuaikan path-nya, @/lib/db atau ../../lib/db tergantung struktur folder Anda
-import { pool } from '@/lib/db'; 
-
+import { pool } from '@/lib/db';
+import { RowDataPacket } from 'mysql2';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
+interface UnitKerjaRow extends RowDataPacket {
+  unit_kerja: string;
+  total: number | string;
+}
+
+interface MitraRow extends RowDataPacket {
+  nama_mitra: string;
+}
+
 export default async function AdminPage() {
   try {
-    // 1. Ambil Sesi Login Aktif (Di dalam fungsi async)
+    // 1. Ambil Sesi Login Aktif
     const session = await getServerSession(authOptions);
-    let loggedInJabatan = 'admin'; // Default fallback
+    let loggedInJabatan = 'admin';
 
-    // 2. Query ke tabel users berdasarkan username yang login
+    // 2. Query jabatan user berdasarkan username yang login
     if (session?.user?.name) {
-      // Mengambil kolom jabatan dari tabel users dengan pencocokan username
-      const [userRows]: any = await pool.query(
-        'SELECT jabatan FROM users WHERE username = ? LIMIT 1', 
+      const [userRows] = await pool.query<RowDataPacket[]>(
+        'SELECT jabatan FROM users WHERE username = ? LIMIT 1',
         [session.user.name]
       );
-      
+
       if (userRows.length > 0) {
         loggedInJabatan = userRows[0].jabatan;
       }
     }
 
-    const [rowsWilayah]: any = await pool.query('SELECT DISTINCT kanwil FROM master_wilayah');
-    const areaList = rowsWilayah.map((r: any) => r.kanwil);
-    
-    const [rowsFronting]: any = await pool.query(
+    // 3. Daftar Kanwil
+    const [rowsWilayah] = await pool.query<RowDataPacket[]>(
+      'SELECT DISTINCT kanwil FROM master_wilayah'
+    );
+    const areaList = rowsWilayah.map((r) => String(r.kanwil));
+
+    // 4. Jumlah Pegawai Fronting
+    const [rowsFronting] = await pool.query<RowDataPacket[]>(
       "SELECT COUNT(*) as total FROM master_pegawai WHERE jenis_pegawai = 'fronting' AND LOWER(nik) NOT LIKE '%test%'"
     );
-    const frontingCount = Number(rowsFronting[0].total) || 0;
+    const frontingCount = Number(rowsFronting[0]?.total) || 0;
 
-    // Ambil data jumlah dari tabel data_non_fronting berdasarkan unit_kerja
-    const [nonFrontingRows] = await pool.query(
-      `SELECT unit_kerja, COUNT(*) as total FROM data_non_fronting GROUP BY unit_kerja`
-    ) as [any[], any];
+    // 5. Jumlah Pegawai Non-Fronting Aktif per Unit Kerja Terkini di myTLM
+    const [unitKerjaRows] = await pool.query<UnitKerjaRow[]>(
+      `SELECT 
+        TRIM(unit_kerja) AS unit_kerja,
+        CAST(SUM(CASE WHEN status = 'AKTIF' THEN 1 ELSE 0 END) AS UNSIGNED) AS total
+      FROM data_non_fronting
+      WHERE TRIM(COALESCE(unit_kerja, '')) <> ''
+      GROUP BY TRIM(unit_kerja)
+      ORDER BY unit_kerja ASC`
+    );
 
-    // Inisialisasi counter 0
-    const counts = {
-      obCs: 0,
-      security: 0,
-      driver: 0,
-      teknisi: 0,
-      gondola: 0
-    };
+    const unitKerjaList = unitKerjaRows.map((row) => ({
+      unit_kerja: String(row.unit_kerja),
+      total: Number(row.total) || 0,
+    }));
 
-    // Cocokkan hasil query dengan kategori
-    nonFrontingRows.forEach((row) => {
-      const unit = row.unit_kerja?.toLowerCase() || '';
-      if (unit.includes('ob') || unit.includes('cs') || unit.includes('cleaning')) {
-        counts.obCs += row.total;
-      } else if (unit.includes('security') || unit.includes('satpam')) {
-        counts.security += row.total;
-      } else if (unit.includes('driver') || unit.includes('supir')) {
-        counts.driver += row.total;
-      } else if (unit.includes('teknisi')) {
-        counts.teknisi += row.total;
-      } else if (unit.includes('gondola')) {
-        counts.gondola += row.total;
-      }
-    });
+    // 6. Daftar Nama Mitra Aktif dari Tabel mitra
+    const [rowsMitra] = await pool.query<MitraRow[]>(
+      `SELECT DISTINCT TRIM(nama_mitra) AS nama_mitra
+       FROM mitra
+       WHERE status = 'ACTIVE' AND TRIM(COALESCE(nama_mitra, '')) <> ''
+       ORDER BY nama_mitra ASC`
+    );
 
-    const [rowsLeader]: any = await pool.query(
+    const mitraList = rowsMitra.map((r) => String(r.nama_mitra));
+
+    // 7. Data Leader
+    const [rowsLeader] = await pool.query<RowDataPacket[]>(
       'SELECT id, nama_leader, kanwil, area, penempatan FROM data_leader'
     );
 
-    const [rowsJabatan]: any = await pool.query('SELECT id, jabatan FROM master_jabatan');
-
-    const dataJabatan = rowsJabatan.map((r: any) => r.jabatan);
-    
-    // Fetch all employees for the message destination dropdown
-    const [rowsPegawai]: any = await pool.query('SELECT nama, nik FROM master_pegawai');
-    
-    const listPegawai = rowsPegawai.map((r: any) => ({ nama: r.nama, nik: r.nik }));
-    
-    const dataLeaders = rowsLeader.map((r: any) => ({
-      id: r.id,
-      nama_leader: r.nama_leader,
+    const dataLeaders = rowsLeader.map((r) => ({
+      id: Number(r.id),
+      nama_leader: String(r.nama_leader),
       kanwil: r.kanwil,
       area: r.area,
-      penempatan: r.penempatan
+      penempatan: r.penempatan,
     }));
 
-    // Ambil seluruh data master_wilayah untuk relasi cascading dropdown
-    const [rowsMasterWilayah]: any = await pool.query(
+    // 8. Master Jabatan
+    const [rowsJabatan] = await pool.query<RowDataPacket[]>(
+      'SELECT id, jabatan FROM master_jabatan'
+    );
+    const dataJabatan = rowsJabatan.map((r) => String(r.jabatan));
+
+    // 9. Daftar Pegawai untuk Dropdown Tujuan Pesan
+    const [rowsPegawai] = await pool.query<RowDataPacket[]>(
+      'SELECT nama, nik FROM master_pegawai'
+    );
+    const listPegawai = rowsPegawai.map((r) => ({
+      nama: String(r.nama),
+      nik: String(r.nik),
+    }));
+
+    // 10. Master Wilayah untuk Cascading Dropdown
+    const [rowsMasterWilayah] = await pool.query<RowDataPacket[]>(
       'SELECT kanwil, area, penempatan FROM master_wilayah WHERE kanwil IS NOT NULL AND area IS NOT NULL AND penempatan IS NOT NULL'
     );
 
+    const masterWilayah = rowsMasterWilayah.map((r) => ({
+      kanwil: String(r.kanwil),
+      area: String(r.area),
+      penempatan: String(r.penempatan),
+    }));
+
     return (
-      <AdminDashboardClient 
-        areaList={areaList} 
-        frontingCount={frontingCount} 
-        nonFrontingCounts={counts} 
+      <AdminDashboardClient
+        areaList={areaList}
+        frontingCount={frontingCount}
         dataLeaders={dataLeaders}
-        masterWilayah={rowsMasterWilayah} 
+        masterWilayah={masterWilayah}
         dataJabatan={dataJabatan}
         listPegawai={listPegawai}
         loggedInJabatan={loggedInJabatan}
+        unitKerjaList={unitKerjaList}
+        mitraList={mitraList}
       />
     );
-
   } catch (error) {
     console.error("DATABASE ERROR:", error);
     return (
