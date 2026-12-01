@@ -85,7 +85,7 @@ export async function GET(request: Request) {
       ? await pool.query<RowDataPacket[]>(
           `SELECT id, judul AS title, deskripsi AS description, file_name AS attachment, created_at
            FROM qna_materi
-           WHERE kategori IN ('Aduan Leader', 'Aduan Super Admin') AND judul LIKE ?
+           WHERE kategori IN ('Aduan Leader', 'Aduan Super Admin', 'Laporan & Aduan Pegawai') AND judul LIKE ?
            ORDER BY created_at DESC`,
           [`%(${profile.nik})`],
         )
