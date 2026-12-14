@@ -33,8 +33,13 @@ export async function PUT(request: Request) {
       const name = leaders[0]?.nama_leader;
       if (!name) return NextResponse.json({ message: "Leader profile not found" }, { status: 404 });
       const [reports] = await pool.query<ReportRow[]>(
-        "SELECT deskripsi FROM qna_materi WHERE id = ? AND judul LIKE ? LIMIT 1",
-        [body.id, `%[Aduan untuk Leader ${name}]%`],
+        "SELECT deskripsi FROM qna_materi WHERE id = ? AND (judul LIKE ? OR judul LIKE ? OR judul LIKE ?) LIMIT 1",
+        [
+          body.id,
+          `Aduan untuk Leader ${name} dari %`,
+          `%[Aduan untuk Leader ${name}]%`,
+          `%[Aduan Leader ${name}]%`,
+        ],
       );
       const report = reports[0];
       if (!report) return NextResponse.json({ message: "Report not found" }, { status: 404 });

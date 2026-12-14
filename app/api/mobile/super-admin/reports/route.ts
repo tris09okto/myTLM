@@ -24,7 +24,7 @@ export async function PUT(request: Request) {
   }
   try {
     const [reports] = await pool.query<ReportRow[]>(
-      "SELECT deskripsi FROM qna_materi WHERE id = ? AND kategori = 'Aduan Super Admin' LIMIT 1",
+      "SELECT deskripsi FROM qna_materi WHERE id = ? AND kategori IN ('Aduan Super Admin', 'Laporan & Aduan Pegawai') LIMIT 1",
       [body.id],
     );
     if (!reports[0]) return NextResponse.json({ message: "Report not found" }, { status: 404 });

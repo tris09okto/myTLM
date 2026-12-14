@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     );
     const [reports] = await pool.query<RowDataPacket[]>(
       `SELECT id, judul, deskripsi, file_name, created_at
-       FROM qna_materi WHERE kategori = 'Aduan Super Admin' ORDER BY created_at DESC`,
+       FROM qna_materi WHERE kategori IN ('Aduan Super Admin', 'Laporan & Aduan Pegawai') ORDER BY created_at DESC`,
     );
     const [materials] = await pool.query<RowDataPacket[]>(
       `SELECT id, judul, kategori, deskripsi, file_name, created_at
