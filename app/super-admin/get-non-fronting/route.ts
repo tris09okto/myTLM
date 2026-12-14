@@ -7,7 +7,9 @@ export async function GET() {
     connection = await pool.getConnection();
     // 💡 Wajib SELECT * agar seluruh 25+ kolom terbawa ke Frontend
     const [rows] = await connection.query(
-      `SELECT * FROM data_non_fronting ORDER BY id DESC`
+      `SELECT * FROM data_non_fronting WHERE TRIM(COALESCE(unit_kerja, '')) <> ''
+    GROUP BY TRIM(unit_kerja)
+    ORDER BY id DESC`
     );
     return NextResponse.json({ success: true, data: rows });
   } catch (error: any) {

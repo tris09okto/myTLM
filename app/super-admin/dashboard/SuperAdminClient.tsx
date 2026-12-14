@@ -2335,11 +2335,22 @@ function DashboardContent() {
   const [editSupervisor, setEditSupervisor] = useState("");
 
   // Supervisor Management States
-  const [supervisors, setSupervisors] = useState<any[]>([]);
+
+  interface Supervisor {
+    id: number;
+    nama: string;
+    email: string;
+    username?: string;
+    no_hp?: string | null;
+    mitra_id?: number | null;
+    unit_kerja?: string | null;
+  }
+
+  const [supervisors, setSupervisors] = useState<Supervisor[]>([]);
   const [isLoadingSupervisors, setIsLoadingSupervisors] = useState(false);
   const [searchSupervisor, setSearchSupervisor] = useState("");
-  const [editingSpv, setEditingSpv] = useState<any>(null);
-  const [deletingSpv, setDeletingSpv] = useState<any>(null);
+  const [editingSpv, setEditingSpv] = useState<Supervisor | null>(null);
+  const [deletingSpv, setDeletingSpv] = useState<Supervisor | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pasFotoFile, setPasFotoFile] = useState<File | null>(null);
   const [pasFotoPreview, setPasFotoPreview] = useState("");
@@ -2398,7 +2409,22 @@ function DashboardContent() {
     }
   };
 
-  const fetchNonFrontingData = async () => {
+  const fetchMitraOptions = async () => {
+    try {
+      const res = await fetch("/api/mitra");
+      const result = await res.json();
+      if (result.success) {
+        const activeMitra = (result.data || []).filter(
+          (m: any) => m.status === "ACTIVE"
+        );
+        setMitraOptions(activeMitra);
+      }
+    } catch (error: any) {
+      console.error("Gagal mengambil data mitra:", error);
+    }
+  };
+
+  /*const fetchNonFrontingData = async () => {
     try {
       const res = await fetch("/super-admin/get-non-fronting");
       const data = await res.json();
@@ -2411,6 +2437,19 @@ function DashboardContent() {
       }
     } catch (error) {
       console.error("Error fetching non-fronting data:", error);
+    }
+  };*/
+
+  const fetchNonFrontingData = async () => {
+    try {
+      const res = await fetch("/super-admin/get-non-fronting");
+      if (!res.ok) throw new Error(`Server Error: ${res.status}`);
+      const result = await res.json();
+      if (result.success) {
+        setNonFrontingList(result.data || []);
+      }
+    } catch (error: any) {
+      console.error("Gagal mengambil data non-fronting:", error);
     }
   };
 
@@ -2448,6 +2487,7 @@ function DashboardContent() {
     if (status === "authenticated") {
       fetchFrontlineData();
       fetchUnitKerja();
+      fetchMitraOptions();
       fetchNonFrontingData();
       fetchSupervisors();
       fetchLaporanData();
@@ -2540,13 +2580,58 @@ function DashboardContent() {
 
   // Non-Fronting Edit & Delete Handlers
   const handleEditNonFronting = (item: any) => {
-    setEditFormData({
+    const formatDate = (dateStr: any) => {
+      if (!dateStr) return "";
+      try {
+        const d = new Date(dateStr);
+        return isNaN(d.getTime())
+          ? String(dateStr).slice(0, 10)
+          : d.toISOString().split("T")[0];
+      } catch {
+        return String(dateStr).slice(0, 10);
+      }
+    };
+
+    const formattedItem = {
       ...item,
-      tanggal_lahir: formatDateForInput(item.tanggal_lahir),
-      tanggal_mulai_kerja: formatDateForInput(item.tanggal_mulai_kerja),
-    });
-    setEditJabatan(item.jabatan || "PEGAWAI");
-    setEditSupervisor(item.supervisor || "");
+      tanggal_lahir: formatDate(item.tanggal_lahir),
+      tanggal_mulai_kerja: formatDate(item.tanggal_mulai_kerja),
+    };
+
+    // Normalisasi jabatan (jaga-jaga jika di DB tersimpan "SPV" atau "SUPERVISOR")
+    const rawJabatan = (item.jabatan || "PEGAWAI").trim().toUpperCase();
+    const normalizedJabatan =
+      rawJabatan === "SPV" || rawJabatan === "SUPERVISOR"
+        ? "SUPERVISOR"
+        : rawJabatan;
+
+    // Resolusi nilai supervisor (bisa berupa nama string atau ID dari API)
+    let resolvedSupervisor = (
+      item.supervisor ||
+      item.nama_supervisor ||
+      ""
+    ).trim();
+
+    if (!resolvedSupervisor && (item.supervisor_id || item.id_supervisor)) {
+      const spvId = String(item.supervisor_id ?? item.id_supervisor);
+      const matchedById = availableSupervisors.find(
+        (s: any) => String(s.id) === spvId
+      );
+      if (matchedById) resolvedSupervisor = matchedById.nama;
+    } else if (resolvedSupervisor) {
+      // Samakan casing/spasi dengan opsi di availableSupervisors jika ada
+      const matchedByName = availableSupervisors.find(
+        (s: any) =>
+          (s.nama || "").trim().toLowerCase() ===
+          resolvedSupervisor.toLowerCase()
+      );
+      if (matchedByName) resolvedSupervisor = matchedByName.nama;
+    }
+
+    setSelectedData(formattedItem);
+    setEditFormData(formattedItem);
+    setEditJabatan(normalizedJabatan);
+    setEditSupervisor(resolvedSupervisor);
     setCurrentView("edit-non-fronting");
   };
 
@@ -2640,7 +2725,13 @@ function DashboardContent() {
       email: spv.email || "",
       no_whatsapp: spv.no_whatsapp || spv.no_hp || "",
       domisili: spv.domisili || "",
-      mitra_id: spv.mitra_id ? String(spv.mitra_id) : "",
+      //mitra_id: spv.mitra_id ? String(spv.mitra_id) : "",
+      mitra_id:
+        spv.id_mitra !== null && spv.id_mitra !== undefined
+          ? String(spv.id_mitra)
+          : spv.mitra_id !== null && spv.mitra_id !== undefined
+          ? String(spv.mitra_id)
+          : "",
       area_penempatan: spv.area_penempatan || "",
       alamat_area_penempatan: spv.alamat_area_penempatan || "",
       tanggal_mulai_kerja: formatDateForInput(spv.tanggal_mulai_kerja),
@@ -2655,7 +2746,7 @@ function DashboardContent() {
   };
 
   const handleSaveEdit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+    /*e.preventDefault();
     setIsSubmitting(true);
     setSuccessMessage("");
     setErrorMessage("");
@@ -2688,6 +2779,43 @@ function DashboardContent() {
     } catch {
       setErrorMessage("Terjadi kesalahan sistem saat menyimpan supervisor.");
       setTimeout(() => setErrorMessage(""), 5000);
+    } finally {
+      setIsSubmitting(false);
+    }*/
+   e.preventDefault();
+    if (!editingSpv) return;
+
+    setIsSubmitting(true);
+    try {
+      const formData = new FormData();
+      Object.entries(editForm).forEach(([key, value]) => {
+        formData.append(key, value ?? "");
+      });
+
+      if (pasFotoFile) {
+        formData.append("pas_foto_file", pasFotoFile);
+      }
+      if (suratTugasFile) {
+        formData.append("surat_tugas_file", suratTugasFile);
+      }
+
+      const res = await fetch(`/api/spv/${editingSpv.id}`, {
+        method: "PUT",
+        body: formData, // Jangan set Content-Type manual agar boundary otomatis diisi browser
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setEditingSpv(null);
+        setPasFotoFile(null);
+        setSuratTugasFile(null);
+        fetchSupervisors();
+      } else {
+        alert(data.message || "Gagal memperbarui data supervisor");
+      }
+    } catch (err) {
+      console.error("Error updating supervisor:", err);
+      alert("Terjadi kesalahan jaringan saat memperbarui data.");
     } finally {
       setIsSubmitting(false);
     }
@@ -5923,7 +6051,7 @@ function DashboardContent() {
                         className="w-full p-2.5 bg-gray-50 text-gray-900 border border-gray-300 rounded-md outline-none focus:ring-2 focus:ring-blue-500 text-sm"
                       >
                         <option value="">-- Pilih Supervisor --</option>
-                        {availableSupervisors.length === 0 ? (
+                        {availableSupervisors.length === 0 && !editSupervisor ? (
                           <option value="" disabled>
                             ⚠ Belum ada data Supervisor di database
                           </option>
@@ -5935,6 +6063,14 @@ function DashboardContent() {
                             </option>
                           ))
                         )}
+                        {editSupervisor &&
+                          !availableSupervisors.some(
+                            (spv: any) => spv.nama === editSupervisor
+                          ) && (
+                            <option value={editSupervisor}>
+                              {editSupervisor}
+                            </option>
+                          )}
                       </select>
                     </div>
 
