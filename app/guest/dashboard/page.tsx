@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { SessionProvider, useSession, signOut } from "next-auth/react";
 import RoleSidebarLayout from "@/app/components/RoleSidebarLayout";
+import GuestStokSection from "@/app/components/GuestStokSection";
 
 export const dynamic = "force-dynamic";
 
@@ -11,8 +12,15 @@ function GuestDashboardContent() {
 
   // --- STATE NAVIGASI MENU ---
   const [activeMenu, setActiveMenu] = useState<
-    "dashboard" | "monitoring" | "mitra"
+    "dashboard" | "monitoring" | "mitra" | "stok"
   >("dashboard");
+  const [stokSelectedMitraId, setStokSelectedMitraId] = useState<string>("ALL");
+  const [stokRefreshKey, setStokRefreshKey] = useState<number>(0);
+
+  const handleOpenStokByMitra = (idMitra: number) => {
+    setStokSelectedMitraId(String(idMitra));
+    setActiveMenu("stok");
+  };
 
   // --- STATE DASHBOARD UTAMA (FRONTING & OMSET) ---
   const [dashboardData, setDashboardData] = useState<any>(null);
@@ -119,7 +127,7 @@ function GuestDashboardContent() {
         if (mitraData.length === 0) fetchMitraData();
       } else if (activeMenu === "mitra") {
         fetchMitraData();
-      }
+      } 
     }
   }, [session, activeMenu, filterBy, monitoringDate]);
 
@@ -244,6 +252,7 @@ function GuestDashboardContent() {
     dashboard: "Ringkasan Area & Omset Fronting",
     monitoring: "Monitoring Absensi Pegawai Non-Fronting",
     mitra: "Daftar Mitra Bekerja Sama & Jumlah Pegawai",
+    stok: "Daftar Stok Barang Mitra",
   };
 
   const activePageTitle = pageTitleMap[activeMenu];
@@ -296,6 +305,18 @@ function GuestDashboardContent() {
           }`}
         >
           🤝 DAFTAR MITRA
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveMenu("stok")}
+          className={`w-full text-left px-4 py-3 rounded-md text-sm font-bold transition-colors ${
+            activeMenu === "stok"
+              ? "bg-blue-600 text-white"
+              : "text-slate-300 hover:bg-slate-800 hover:text-white"
+          }`}
+        >
+          📦 STOK BARANG MITRA
         </button>
       </div>
 
@@ -838,6 +859,14 @@ function GuestDashboardContent() {
             </div>
           </div>
         </div>
+      )}
+
+      {activeMenu === "stok" && (
+        <GuestStokSection
+          selectedMitraId={stokSelectedMitraId}
+          onSelectedMitraChange={setStokSelectedMitraId}
+          refreshTrigger={stokRefreshKey}
+        />
       )}
     </RoleSidebarLayout>
   );

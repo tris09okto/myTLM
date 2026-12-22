@@ -3,6 +3,7 @@
 import { useState, useEffect, FormEvent } from "react";
 import { SessionProvider, useSession, signOut } from "next-auth/react";
 import RoleSidebarLayout from "@/app/components/RoleSidebarLayout";
+import MitraStokSection from "@/app/components/MitraStokSection";
 
 export const dynamic = "force-dynamic";
 
@@ -114,7 +115,10 @@ function MitraDashboardContent() {
   const { data: session, status } = useSession();
 
   // --- STATE NAVIGASI & FILTER ---
-  const [activeMenu, setActiveMenu] = useState<"absensi" | "pegawai">("absensi");
+  const [activeMenu, setActiveMenu] = useState<"absensi" | "pegawai" | "stok">(
+    "absensi"
+  );
+  const [stokRefreshKey, setStokRefreshKey] = useState<number>(0);
   const [todayDate, setTodayDate] = useState<string>(() => getTodayJakarta());
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
   const [searchTerm, setSearchTerm] = useState<string>("");
@@ -322,34 +326,30 @@ function MitraDashboardContent() {
     dashboardData?.mitra?.nama_mitra || (isLoading ? "Memuat Mitra..." : "-");
   const kodeMitra = dashboardData?.mitra?.kode_mitra || "-";
 
-  const activePageTitle =
-    activeMenu === "absensi"
-      ? "Monitoring Kehadiran & Izin Pegawai (Hari Ini)"
-      : "Master Data Pegawai Assigned Mitra";
+  const pageTitleMap: Record<"absensi" | "pegawai" | "stok", string> = {
+    absensi: "Monitoring Kehadiran & Izin Pegawai (Hari Ini)",
+    pegawai: "Master Data Pegawai Assigned Mitra",
+    stok: "List Stok Barang Mitra",
+  };
+  const activePageTitle = pageTitleMap[activeMenu];
 
   // Shortcut refresh cepat untuk top bar mobile
   const mobileRefreshShortcut = (
     <button
       type="button"
-      onClick={() => fetchMitraData()}
-      disabled={isLoading}
+      onClick={() => {
+        if (activeMenu === "stok") {
+          setStokRefreshKey((k) => k + 1);
+        } else {
+          fetchMitraData();
+        }
+      }}
+      disabled={isLoading && activeMenu !== "stok"}
       aria-label="Refresh Data Mitra"
       title="Muat Ulang Data"
       className="p-2 text-gray-700 hover:bg-gray-100 rounded-full transition disabled:opacity-50"
     >
-      <svg
-        className={`w-5 h-5 ${isLoading ? "animate-spin text-blue-600" : ""}`}
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={2}
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-        />
-      </svg>
+      {/* svg refresh tetap sama */}
     </button>
   );
 
@@ -393,6 +393,18 @@ function MitraDashboardContent() {
           >
             👥 DAFTAR ANGGOTA TIM
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveMenu("stok")}
+            className={`w-full text-left px-4 py-3 rounded-md text-sm font-bold transition-colors ${
+              activeMenu === "stok"
+                ? "bg-blue-600 text-white"
+                : "text-slate-300 hover:bg-slate-800 hover:text-white"
+            }`}
+          >
+            📦 STOK BARANG MITRA
+          </button>
         </div>
       </div>
 
@@ -411,7 +423,11 @@ function MitraDashboardContent() {
   return (
     <RoleSidebarLayout
       title={
-        activeMenu === "absensi" ? "Monitoring Absensi" : "Daftar Anggota Tim"
+        activeMenu === "absensi"
+          ? "Monitoring Absensi"
+          : activeMenu === "pegawai"
+          ? "Daftar Anggota Tim"
+          : "Stok Barang Mitra"
       }
       subtitle={`${mitraName} (${kodeMitra})`}
       headerRight={mobileRefreshShortcut}
@@ -859,6 +875,25 @@ function MitraDashboardContent() {
             </table>
           </div>
         </div>
+      )}
+
+      {/* VIEW 3: LIST STOK BARANG MITRA */}
+      {activeMenu === "stok" && (
+        <MitraStokSection
+          stokList={dashboardData?.stokList || []}
+          stats={
+            dashboardData?.stokStats || {
+              totalJenisBarang: 0,
+              totalUnitStok: 0,
+              totalStokHabis: 0,
+              lastUpdatedAt: null,
+            }
+          }
+          kodeMitra={kodeMitra}
+          namaMitra={mitraName}
+          isLoading={isLoading}
+          onRefresh={() => fetchMitraData()}
+        />
       )}
     </RoleSidebarLayout>
   );

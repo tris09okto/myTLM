@@ -2656,7 +2656,7 @@ function DashboardContent() {
     formData.append("id", String(editFormData.id));
 
     try {
-      const res = await fetch("/super-admin/edit-non-fronting", {
+      const res = await fetch("/super-admin/update-non-fronting", {
         method: "POST",
         body: formData,
       });

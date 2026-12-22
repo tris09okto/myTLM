@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, FormEvent } from "react";
 import { useSession, signOut } from "next-auth/react";
 import RoleSidebarLayout from "@/app/components/RoleSidebarLayout";
+import ListStokMitraSection from "@/app/components/ListStokMitraSection";
 
 export const dynamic = "force-dynamic";
 
@@ -887,6 +888,7 @@ function SupervisorDashboardContent() {
   const pageTitleMap: Record<string, string> = {
     dashboard: "Ringkasan Anggota Tim Non-Fronting",
     "pekerjaan-tim": "Daftar Anggota & Detail Pekerjaan Tim",
+    "list-stok-mitra": "List Stok Mitra",
     "approval-izin": "Approval Perizinan & Cuti Tim",
     laporan: "Laporan & Aduan Anggota Tim",
     "survey-kunjungan": "Form Survey Kunjungan Lapangan",
@@ -1072,6 +1074,18 @@ function SupervisorDashboardContent() {
             }`}
           >
             📋 PEKERJAAN & TUGAS TIM
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCurrentView("list-stok-mitra")}
+            className={`w-full text-left px-4 py-3 rounded-md text-sm transition-colors ${
+              currentView === "list-stok-mitra"
+                ? "bg-gray-800 font-bold text-white"
+                : "text-gray-300 hover:bg-gray-800 hover:text-white"
+            }`}
+          >
+            📦 LIST STOK MITRA
           </button>
 
           <button
@@ -1487,6 +1501,9 @@ function SupervisorDashboardContent() {
           </div>
         </div>
       )}
+
+      {/* LIST STOK MITRA */}
+      {currentView === "list-stok-mitra" && <ListStokMitraSection />}
 
       {/* 3. APPROVAL IZIN & CUTI TIM */}
       {currentView === "approval-izin" && (

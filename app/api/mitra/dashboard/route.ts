@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
+import { RowDataPacket } from "mysql2";
 
 function getTodayJakarta(): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -195,6 +196,51 @@ export async function GET(request: Request) {
       const totalIzin = pegawaiRows.filter((p: any) => p.status_kehadiran === "IZIN").length;
       const totalBelumAbsen = pegawaiRows.filter((p: any) => p.status_kehadiran === "BELUM_ABSEN").length;
 
+      // Hanya memakai tabel stok_mitra dan mitra
+      const [stokRows] = await pool.query<RowDataPacket[]>(
+        `SELECT
+            sm.id,
+            sm.id_mitra,
+            m.kode_mitra,
+            m.nama_mitra,
+            sm.nama_barang,
+            sm.jumlah_stok,
+            sm.updated_by,
+            sm.updated_at
+        FROM stok_mitra sm
+        INNER JOIN mitra m
+          ON m.id = sm.id_mitra
+        WHERE m.id = ?
+        ORDER BY sm.nama_barang ASC`,
+        [Number(mitra.id)]
+      );
+
+      const stokList = stokRows.map((r) => {
+        const dateObj = r.updated_at ? new Date(r.updated_at) : null;
+        return {
+          id: Number(r.id),
+          id_mitra: Number(r.id_mitra),
+          kode_mitra: String(r.kode_mitra),
+          nama_mitra: String(r.nama_mitra),
+          nama_barang: String(r.nama_barang),
+          jumlah_stok: Number(r.jumlah_stok),
+          updated_by: r.updated_by ? String(r.updated_by) : null,
+          updated_at:
+            dateObj && !Number.isNaN(dateObj.getTime())
+              ? dateObj.toISOString()
+              : null,
+        };
+      });
+
+      const stokStats = {
+        totalJenisBarang: stokList.length,
+        totalUnitStok: stokList.reduce((sum, item) => sum + item.jumlah_stok, 0),
+        totalStokHabis: stokList.filter((item) => item.jumlah_stok === 0).length,
+        lastUpdatedAt: stokList.reduce<string | null>((latest, item) => {
+          if (!item.updated_at) return latest;
+          return !latest || item.updated_at > latest ? item.updated_at : latest;
+        }, null),
+      };
       return NextResponse.json({
         success: true,
         tanggal: todayDate,
@@ -214,6 +260,8 @@ export async function GET(request: Request) {
           totalBelumAbsen,
         },
         pegawaiList: pegawaiRows,
+        stokList,
+        stokStats,
       });
     } catch (dbErr: any) {
       connection.release();
