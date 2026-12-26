@@ -18,8 +18,12 @@ export async function GET(request: Request) {
               nama_bank, norek, username, idcard_file, st_file FROM master_pegawai ORDER BY nama`,
     );
     const [nonFronting] = await pool.query<RowDataPacket[]>(
-      `SELECT id, nama, nik, jabatan, unit_kerja, area_penempatan, supervisor, username,
-              pas_foto, surat_tugas
+      `SELECT id, id_mitra, nama, nik, jabatan, unit_kerja, jenis_kelamin, area_penempatan,
+              alamat_area_penempatan, status_pernikahan, golongan_darah, masa_kerja,
+              DATE_FORMAT(tanggal_mulai_kerja, '%Y-%m-%d') AS tanggal_mulai_kerja,
+              masa_kontrak, domisili, email, tempat_lahir,
+              DATE_FORMAT(tanggal_lahir, '%Y-%m-%d') AS tanggal_lahir,
+              no_whatsapp, supervisor, username, pas_foto, surat_tugas, status
        FROM data_non_fronting ORDER BY nama`,
     );
     const [leaders] = await pool.query<RowDataPacket[]>(
