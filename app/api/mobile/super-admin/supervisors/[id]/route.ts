@@ -45,7 +45,7 @@ export async function PUT(req: NextRequest, context: { params: Promise<{ id: str
     const [existingRows] = await pool.execute<ExistingSupervisorRow[]>(
       `SELECT id, username, pas_foto, surat_tugas
        FROM data_non_fronting
-       WHERE id = ? AND UPPER(jabatan) = 'SUPERVISOR'
+       WHERE id = ? AND UPPER(TRIM(COALESCE(jabatan, ''))) IN ('SUPERVISOR', 'SPV')
        LIMIT 1`,
       [supervisorId],
     );
