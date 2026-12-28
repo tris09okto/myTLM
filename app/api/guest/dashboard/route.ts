@@ -1,105 +1,142 @@
-import { NextResponse } from "next/server";
-import { pool } from "@/lib/db";
+import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import type { RowDataPacket } from "mysql2";
+import { authOptions } from "@/lib/auth"; // sesuaikan path (atau "@/app/api/auth/[...nextauth]/route")
+import {pool} from "@/lib/db"; // sesuaikan path koneksi mysql2/promise
 
-export async function GET(request: Request) {
+export const dynamic = "force-dynamic";
+
+const FILTER_COLUMN_MAP: Record<string, string> = {
+  nama: "mp.nama",
+  area: "mp.area",
+  kanwil: "mp.kanwil",
+  penempatan: "mp.penempatan",
+};
+
+function escapeLikePattern(value: string): string {
+  // Aman walau mode NO_BACKSLASH_ESCAPES aktif di MariaDB/MySQL
+  return value.replace(/([!%_])/g, "!$1");
+}
+
+export async function GET(request: NextRequest) {
   try {
+    const session = await getServerSession(authOptions);
+    const user = session?.user as
+      | { name?: string | null; username?: string | null; role?: string | null }
+      | undefined;
+
+    if (!user) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Unauthorized. Silakan login kembali.",
+          message: "Unauthorized. Silakan login kembali.",
+        },
+        { status: 401 }
+      );
+    }
+
+    const role = String(user.role ?? "").trim().toLowerCase();
+    // Sesuaikan jika admin/super_admin juga boleh mengakses halaman /guest
+    if (role !== "guest") {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Akses khusus akun Guest.",
+          message: "Akses khusus akun Guest.",
+        },
+        { status: 403 }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
-    const username = (searchParams.get("username") || "").trim();
-    const date = (searchParams.get("date") || new Date().toISOString().split("T")[0]).trim();
+    const filterBy = (searchParams.get("filterBy") ?? "nama")
+      .trim()
+      .toLowerCase();
+    const keyword = (searchParams.get("keyword") ?? "").trim();
 
-    if (!username) {
-      return NextResponse.json(
-        { success: false, error: "Username mitra tidak ditemukan." },
-        { status: 400 }
-      );
+    // Base scope: semua pegawai fronting di master_pegawai
+    // (parameter ?username=... dari URL sengaja tidak dipakai untuk memfilter)
+    const baseWhere =
+      "LOWER(TRIM(COALESCE(mp.jenis_pegawai, ''))) = 'fronting'";
+
+    const whereClauses: string[] = [baseWhere];
+    const params: string[] = [];
+
+    if (keyword) {
+      const targetCol = FILTER_COLUMN_MAP[filterBy] ?? "mp.nama";
+      whereClauses.push(`COALESCE(${targetCol}, '') LIKE ? ESCAPE '!'`);
+      params.push(`%${escapeLikePattern(keyword)}%`);
     }
 
-    const connection = await pool.getConnection();
+    const whereSql = `WHERE ${whereClauses.join(" AND ")}`;
 
-    try {
-      // 1. Cari profil mitra berdasarkan kode_mitra, email, atau nama_mitra
-      const [mitraRows]: any = await connection.query(
-        `SELECT id, kode_mitra, nama_mitra, email, no_telp, status 
-         FROM mitra 
-         WHERE LOWER(TRIM(kode_mitra)) = LOWER(TRIM(?)) 
-            OR LOWER(TRIM(email)) = LOWER(TRIM(?)) 
-            OR LOWER(TRIM(nama_mitra)) = LOWER(TRIM(?))
-         LIMIT 1`,
-        [username, username, username]
-      );
+    // 1. Statistik kartu ringkasan (mengikuti seluruh pegawai fronting)
+    const [statsRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+          COUNT(*) AS total_fronting,
+          COUNT(DISTINCT NULLIF(TRIM(mp.kanwil), '')) AS total_kanwil,
+          COUNT(DISTINCT NULLIF(TRIM(mp.area), '')) AS total_area,
+          COUNT(DISTINCT NULLIF(TRIM(mp.penempatan), '')) AS total_penempatan
+       FROM master_pegawai mp
+       WHERE ${baseWhere}`
+    );
 
-      const idMitra = mitraRows[0]?.id || 1;
+    // 2. Daftar pegawai fronting untuk tabel dashboardData.team
+    // Catatan: master_pegawai belum punya kolom omset, jadi default 0
+    // (ganti 0 dengan COALESCE(SUM(o.nominal), 0) bila sudah LEFT JOIN tabel omset)
+    const [teamRows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+          mp.id,
+          mp.nik,
+          mp.nama,
+          mp.kanwil,
+          mp.area,
+          mp.penempatan,
+          mp.leader,
+          mp.jenis_pegawai,
+          0 AS omset
+       FROM master_pegawai mp
+       ${whereSql}
+       ORDER BY mp.kanwil ASC, mp.area ASC, mp.penempatan ASC, mp.nama ASC`,
+      params
+    );
 
-      // 2. Ambil daftar pegawai mitra beserta status kehadiran (HADIR / IZIN / BELUM_ABSEN)
-      const [pegawaiRows]: any = await connection.query(
-        `SELECT 
-          nf.id,
-          nf.id_mitra,
-          nf.nama,
-          nf.nik,
-          nf.unit_kerja,
-          nf.jabatan,
-          nf.area_penempatan,
-          nf.no_whatsapp,
-          nf.tag_lokasi,
-          nf.last_login_at,
-          nf.status,
-          MAX(pi.id) AS izin_id,
-          MAX(pi.jenis_izin) AS jenis_izin,
-          MAX(pi.alasan) AS alasan_izin,
-          MAX(pi.file_bukti) AS file_bukti_izin,
-          MAX(pi.approved_by) AS approved_by,
-          CASE 
-            WHEN MAX(pi.id) IS NOT NULL THEN 'IZIN'
-            WHEN DATE(nf.last_login_at) = ? THEN 'HADIR'
-            ELSE 'BELUM_ABSEN'
-          END AS status_kehadiran
-        FROM data_non_fronting nf
-        LEFT JOIN pengajuan_izin pi 
-          ON TRIM(nf.nik) = TRIM(pi.nik) 
-          AND pi.status = 'DISETUJUI' 
-          AND ? BETWEEN pi.tanggal_mulai AND pi.tanggal_selesai
-        WHERE nf.id_mitra = ?
-        GROUP BY nf.id
-        ORDER BY nf.nama ASC`,
-        [date, date, idMitra]
-      );
+    const s = statsRows[0] ?? {};
+    const guestDisplayName =
+      String(user.name ?? "").trim() ||
+      String(user.username ?? "").trim() ||
+      "Guest";
 
-      connection.release();
-
-      // 3. Kalkulasi ringkasan statistik
-      const totalPegawai = pegawaiRows.length;
-      const totalHadir = pegawaiRows.filter((p: any) => p.status_kehadiran === "HADIR").length;
-      const totalIzin = pegawaiRows.filter((p: any) => p.status_kehadiran === "IZIN").length;
-      const totalBelumAbsen = pegawaiRows.filter((p: any) => p.status_kehadiran === "BELUM_ABSEN").length;
-
-      return NextResponse.json({
-        success: true,
-        mitra: mitraRows[0] || {
-          id: idMitra,
-          kode_mitra: "MTR-0001",
-          nama_mitra: "PT MITRA TESTING",
-        },
-        stats: {
-          totalPegawai,
-          totalHadir,
-          totalIzin,
-          totalBelumAbsen,
-        },
-        pegawaiList: pegawaiRows,
-      });
-    } catch (dbErr: any) {
-      connection.release();
-      console.error("Database error GET /api/mitra/dashboard:", dbErr);
-      return NextResponse.json(
-        { success: false, error: "Gagal mengambil data dashboard mitra: " + dbErr.message },
-        { status: 500 }
-      );
-    }
-  } catch (error: any) {
-    console.error("Error GET /api/mitra/dashboard:", error);
+    return NextResponse.json({
+      success: true,
+      guest: {
+        nama_guest: guestDisplayName,
+      },
+      totalFronting: Number(s.total_fronting ?? 0),
+      totalKanwil: Number(s.total_kanwil ?? 0),
+      totalArea: Number(s.total_area ?? 0),
+      totalPenempatan: Number(s.total_penempatan ?? 0),
+      team: teamRows.map((r) => ({
+        id: Number(r.id),
+        nik: String(r.nik ?? ""),
+        nama: String(r.nama ?? ""),
+        kanwil: String(r.kanwil ?? ""),
+        area: String(r.area ?? ""),
+        penempatan: String(r.penempatan ?? ""),
+        leader: String(r.leader ?? ""),
+        jenis_pegawai: String(r.jenis_pegawai ?? "fronting"),
+        omset: Number(r.omset ?? 0),
+      })),
+    });
+  } catch (error) {
+    console.error("Error GET /api/guest/dashboard:", error);
     return NextResponse.json(
-      { success: false, error: "Terjadi kesalahan server." },
+      {
+        success: false,
+        error: "Gagal memuat data fronting dari server.",
+        message: "Gagal memuat data fronting dari server.",
+      },
       { status: 500 }
     );
   }
