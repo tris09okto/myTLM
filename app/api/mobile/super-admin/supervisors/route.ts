@@ -83,7 +83,7 @@ export async function GET(request: Request) {
          m.nama_mitra
        FROM data_non_fronting dnf
        LEFT JOIN mitra m ON dnf.id_mitra = m.id
-       WHERE UPPER(dnf.jabatan) = 'SUPERVISOR'
+       WHERE UPPER(TRIM(COALESCE(dnf.jabatan, ''))) IN ('SUPERVISOR', 'SPV')
        ORDER BY dnf.id DESC`,
     );
 

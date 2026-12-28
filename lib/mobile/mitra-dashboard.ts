@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { pool } from '@/lib/db';
+import { getMitraStockById } from '@/lib/mobile/stok-mitra';
 
 function getTodayJakarta(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -202,13 +203,14 @@ export async function getMitraDashboard(request: Request, authenticatedMitraId?:
 
       connection.release();
 
-      // 5. Kalkulasi ringkasan statistik kehadiran hari ini
+      // 5. Kalkulasi ringkasan statistik kehadiran hari ini dan daftar stok mitra
       const totalPegawai = pegawaiRows.length;
       const totalHadir = pegawaiRows.filter((p: any) => p.status_kehadiran === 'HADIR').length;
       const totalIzin = pegawaiRows.filter((p: any) => p.status_kehadiran === 'IZIN').length;
       const totalBelumAbsen = pegawaiRows.filter(
         (p: any) => p.status_kehadiran === 'BELUM_ABSEN',
       ).length;
+      const { stokList, stokStats } = await getMitraStockById(Number(mitra.id));
 
       return NextResponse.json({
         success: true,
@@ -229,6 +231,8 @@ export async function getMitraDashboard(request: Request, authenticatedMitraId?:
           totalBelumAbsen,
         },
         pegawaiList: pegawaiRows,
+        stokList,
+        stokStats,
       });
     } catch (dbErr: any) {
       connection.release();

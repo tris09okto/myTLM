@@ -68,7 +68,7 @@ export async function getAuthorizedMitrasBySpv(
   const [spvRows] = await pool.query<RowDataPacket[]>(
     `SELECT username, nama, status
      FROM data_non_fronting
-     WHERE UPPER(TRIM(COALESCE(jabatan, ''))) = 'SUPERVISOR'
+     WHERE UPPER(TRIM(COALESCE(jabatan, ''))) IN ('SUPERVISOR', 'SPV')
        AND (
          LOWER(TRIM(COALESCE(username, ''))) IN (${spvPlaceholders})
          OR LOWER(TRIM(COALESCE(nama, ''))) IN (${spvPlaceholders})
@@ -119,7 +119,7 @@ async function queryMitrasBySupervisorKeys(
   const conditions: string[] = [
     "dnf.id_mitra IS NOT NULL",
     "dnf.status = 'AKTIF'",
-    "UPPER(TRIM(COALESCE(dnf.jabatan, ''))) <> 'SUPERVISOR'",
+    "UPPER(TRIM(COALESCE(dnf.jabatan, ''))) NOT IN ('SUPERVISOR', 'SPV')",
     `LOWER(TRIM(COALESCE(dnf.supervisor, ''))) IN (${keyPlaceholders})`,
   ];
 
