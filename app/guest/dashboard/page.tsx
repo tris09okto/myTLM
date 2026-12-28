@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { SessionProvider, useSession, signOut } from "next-auth/react";
 import RoleSidebarLayout from "@/app/components/RoleSidebarLayout";
 import GuestStokSection from "@/app/components/GuestStokSection";
@@ -28,6 +28,9 @@ function GuestDashboardContent() {
   const [error, setError] = useState<string | null>(null);
   const [filterBy, setFilterBy] = useState("nama");
   const [keyword, setKeyword] = useState("");
+  const [frontingPage, setFrontingPage] = useState(1);
+  const [frontingPerPage, setFrontingPerPage] = useState(10);
+  const frontingTableRef = useRef<HTMLDivElement | null>(null);
 
   // --- STATE MONITORING ABSENSI (PEGAWAI NON-FRONTING) ---
   const [monitoringData, setMonitoringData] = useState<any[]>([]);
@@ -133,6 +136,7 @@ function GuestDashboardContent() {
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setFrontingPage(1);
     fetchGuestData();
   };
 
@@ -219,6 +223,51 @@ function GuestDashboardContent() {
 
     return matchesSearch && matchesMitra;
   });
+
+
+  // --- KALKULASI PAGINATION FRONTING ---
+  const frontingTeam: any[] = Array.isArray(dashboardData?.team)
+    ? dashboardData.team
+    : [];
+  const totalFrontingRows = frontingTeam.length;
+  const totalFrontingPages = Math.max(
+    1,
+    Math.ceil(totalFrontingRows / frontingPerPage)
+  );
+  const safeFrontingPage = Math.min(frontingPage, totalFrontingPages);
+  const indexOfFirstFronting = (safeFrontingPage - 1) * frontingPerPage;
+  const indexOfLastFronting = Math.min(
+    indexOfFirstFronting + frontingPerPage,
+    totalFrontingRows
+  );
+  const currentFrontingRows = frontingTeam.slice(
+    indexOfFirstFronting,
+    indexOfLastFronting
+  );
+
+  const handleFrontingPageChange = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(nextPage, totalFrontingPages));
+    setFrontingPage(clamped);
+    frontingTableRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  };
+
+  const getFrontingPageNumbers = () => {
+    const pages: number[] = [];
+    let startPage = Math.max(1, safeFrontingPage - 2);
+    let endPage = Math.min(totalFrontingPages, safeFrontingPage + 2);
+    if (safeFrontingPage <= 3) {
+      endPage = Math.min(5, totalFrontingPages);
+    } else if (safeFrontingPage >= totalFrontingPages - 2) {
+      startPage = Math.max(1, totalFrontingPages - 4);
+    }
+    for (let i = startPage; i <= endPage; i++) {
+      pages.push(i);
+    }
+    return pages;
+  };
 
   if (
     status === "loading" ||
@@ -364,7 +413,7 @@ function GuestDashboardContent() {
       {/* VIEW 1: DASHBOARD UTAMA */}
       {activeMenu === "dashboard" && (
         <div className="space-y-6">
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden grid grid-cols-2 md:grid-cols-4 mb-6">
+          <div ref={frontingTableRef} className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden grid grid-cols-2 md:grid-cols-4 mb-6">
             <div className="p-4 sm:p-5 text-center border-b md:border-b-0 border-r border-gray-100 hover:bg-emerald-50/50 transition-colors">
               <h3 className="text-[10px] sm:text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">
                 Total Fronting
@@ -417,7 +466,10 @@ function GuestDashboardContent() {
               >
                 <select
                   value={filterBy}
-                  onChange={(e) => setFilterBy(e.target.value)}
+                  onChange={(e) => {
+                    setFilterBy(e.target.value);
+                    setFrontingPage(1);
+                  }}
                   className="bg-gray-700 text-white text-base md:text-sm rounded-lg px-3 py-2 outline-none border border-gray-600"
                 >
                   <option value="nama">Filter Berdasarkan Nama Fronting</option>
@@ -483,20 +535,20 @@ function GuestDashboardContent() {
                         Memuat data...
                       </td>
                     </tr>
-                  ) : dashboardData?.team?.length > 0 ? (
-                    dashboardData.team.map((member: any, index: number) => (
+                  ) : currentFrontingRows.length > 0 ? (
+                    currentFrontingRows.map((member: any, index: number) => (
                       <tr
-                        key={member.nik || index}
+                        key={member.id || member.nik || index}
                         className="hover:bg-emerald-50/50 transition-colors"
                       >
                         <td className="px-4 sm:px-6 py-3.5 text-sm text-gray-500">
-                          {index + 1}
+                          {indexOfFirstFronting + index + 1}
                         </td>
                         <td className="px-4 sm:px-6 py-3.5 text-sm font-semibold text-gray-700">
-                          {member.nik}
+                          {member.nik || "-"}
                         </td>
                         <td className="px-4 sm:px-6 py-3.5 text-sm font-bold text-gray-800">
-                          {member.nama}
+                          {member.nama || "-"}
                         </td>
                         <td className="px-4 sm:px-6 py-3.5 text-sm text-gray-600">
                           {member.kanwil || "-"}
@@ -508,7 +560,7 @@ function GuestDashboardContent() {
                           {member.penempatan || "-"}
                         </td>
                         <td className="px-4 sm:px-6 py-3.5 text-sm font-black text-emerald-700 text-right">
-                          {formatRupiah(member.omset)}
+                          {formatRupiah(Number(member.omset) || 0)}
                         </td>
                       </tr>
                     ))
@@ -519,14 +571,103 @@ function GuestDashboardContent() {
                         className="px-6 py-10 text-center text-gray-500 text-sm whitespace-normal"
                       >
                         <span className="text-3xl block mb-2">📭</span>
-                        Tidak ada data fronting yang sesuai dengan kriteria
-                        pencarian.
+                        Tidak ada data fronting yang sesuai dengan kriteria pencarian.
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
+            {!isLoading && totalFrontingRows > 0 && (
+              <div className="flex flex-col sm:flex-row justify-between items-center px-3 sm:px-5 py-3 bg-gray-50 border-t border-gray-200 gap-3">
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs text-gray-600">
+                  <span>
+                    Menampilkan{" "}
+                    <b>
+                      {indexOfFirstFronting + 1 === indexOfLastFronting
+                        ? indexOfLastFronting
+                        : `${indexOfFirstFronting + 1}–${indexOfLastFronting}`}
+                    </b>{" "}
+                    dari <b>{totalFrontingRows.toLocaleString("id-ID")}</b> data
+                    {totalFrontingPages > 1 && (
+                      <>
+                        {" "}
+                        (Halaman <b>{safeFrontingPage}</b> dari{" "}
+                        <b>{totalFrontingPages}</b>)
+                      </>
+                    )}
+                  </span>
+
+                  <select
+                    aria-label="Jumlah baris per halaman"
+                    value={frontingPerPage}
+                    onChange={(e) => {
+                      setFrontingPerPage(Number(e.target.value));
+                      setFrontingPage(1);
+                    }}
+                    className="bg-white border border-gray-300 rounded px-2 py-1 text-xs font-semibold text-gray-700 outline-none focus:border-emerald-500"
+                  >
+                    <option value={10}>10 / hal</option>
+                    <option value={25}>25 / hal</option>
+                    <option value={50}>50 / hal</option>
+                  </select>
+                </div>
+
+                {totalFrontingPages > 1 && (
+                  <div className="flex flex-wrap items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleFrontingPageChange(1)}
+                      disabled={safeFrontingPage === 1}
+                      aria-label="Halaman pertama"
+                      className="px-2 py-1.5 bg-white border border-gray-300 rounded text-xs font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      &laquo;
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleFrontingPageChange(safeFrontingPage - 1)}
+                      disabled={safeFrontingPage === 1}
+                      className="px-2.5 sm:px-3 py-1.5 bg-white border border-gray-300 rounded text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      &larr; Prev
+                    </button>
+                    {getFrontingPageNumbers().map((num) => (
+                      <button
+                        type="button"
+                        key={num}
+                        onClick={() => handleFrontingPageChange(num)}
+                        aria-current={safeFrontingPage === num ? "page" : undefined}
+                        className={`px-2.5 sm:px-3 py-1.5 border rounded text-xs font-semibold transition-colors ${
+                          safeFrontingPage === num
+                            ? "bg-emerald-600 text-white border-emerald-600"
+                            : "bg-white text-gray-700 border-gray-300 hover:bg-gray-100"
+                        }`}
+                      >
+                        {num}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => handleFrontingPageChange(safeFrontingPage + 1)}
+                      disabled={safeFrontingPage === totalFrontingPages}
+                      className="px-2.5 sm:px-3 py-1.5 bg-white border border-gray-300 rounded text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Next &rarr;
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleFrontingPageChange(totalFrontingPages)}
+                      disabled={safeFrontingPage === totalFrontingPages}
+                      aria-label="Halaman terakhir"
+                      className="px-2 py-1.5 bg-white border border-gray-300 rounded text-xs font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      &raquo;
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
