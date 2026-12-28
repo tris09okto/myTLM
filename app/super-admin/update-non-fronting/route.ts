@@ -112,12 +112,13 @@ export async function POST(req: Request) {
     }
 
     // Tentukan Role & Jabatan Login
+    const normalizedJabatan = String(jabatan || '').trim().toUpperCase();
     let loginRole = '';
     let insertJabatan = '';
-    if (jabatan === 'SPV') {
+    if (normalizedJabatan === 'SPV' || normalizedJabatan === 'SUPERVISOR') {
       loginRole = 'supervisor';
       insertJabatan = 'supervisor';
-    } else if (jabatan === 'PEGAWAI') {
+    } else if (normalizedJabatan === 'PEGAWAI') {
       loginRole = 'pegawai';
       insertJabatan = 'non-fronting';
     }
